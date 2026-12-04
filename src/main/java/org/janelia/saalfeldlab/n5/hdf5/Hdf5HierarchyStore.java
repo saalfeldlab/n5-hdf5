@@ -12,15 +12,17 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonSyntaxException;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Array;
-import java.lang.reflect.GenericArrayType;
 import java.lang.reflect.Type;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.janelia.saalfeldlab.n5.Compression;
 import org.janelia.saalfeldlab.n5.DataType;
 import org.janelia.saalfeldlab.n5.DatasetAttributes;
@@ -397,7 +399,9 @@ class Hdf5HierarchyStore implements HierarchyStore {
 				if (attr.equals(N5_JSON_ROOT_KEY)) {
 					continue;
 				}
-				attributeObj.add(attr, getNativeAttribute(pathName, attr, JsonElement.class, gson));
+				final JsonElement value = getNativeAttribute(pathName, attr, JsonElement.class, gson);
+				if (value != null) // NB: null if the HDF5 type is not supported
+					attributeObj.add(attr, value);
 			}
 			if (isDataset) {
 				final DatasetAttributes datasetAttributes = datasetAttributes(pathName);
@@ -462,13 +466,20 @@ class Hdf5HierarchyStore implements HierarchyStore {
 	}
 
 	/**
-	 * Read the native HDF5 attribute {@code normalizedKey} of the group or
-	 * dataset at {@code pathName}, as {@code type}. The attribute is read with
-	 * its HDF5 type and then converted to {@code type}.
+	 * Read the native HDF5 attribute {@code name} of the group or dataset at
+	 * {@code pathName}, as {@code type}. The attribute is read with its HDF5
+	 * type and then converted to {@code type} (see {@link #coerceType}).
+	 * <p>
+	 * A string attribute is returned as is if {@code type} is a supertype of
+	 * {@code String}. For any other {@code type}, it is parsed as json (see
+	 * {@link #parseLegacyJson}).
 	 * <p>
 	 * The attribute must exist, that is, {@code
-	 * reader.object().hasAttribute(pathName, normalizedKey)}. (Otherwise, JHDF5
+	 * reader.object().hasAttribute(pathName, name)}. (Otherwise, JHDF5
 	 * throws {@code HDF5AttributeException}.)
+	 *
+	 * @return the attribute, or {@code null} if it has an HDF5 type that is
+	 * 		not supported (see {@link #toAttributeClass})
 	 *
 	 * @throws N5ClassCastException
 	 * 		if the attribute cannot be converted to {@code type}
@@ -476,104 +487,100 @@ class Hdf5HierarchyStore implements HierarchyStore {
 	@SuppressWarnings("unchecked")
 	private <T> T getNativeAttribute(
 			final String pathName,
-			final String normalizedKey,
-			final Type requestedType,
+			final String name,
+			final Type type,
 			final Gson gson) throws N5Exception {
 
-		// NB: GsonN5Reader.getAttribute(..., Class) canonicalizes array classes
-		// (int[].class) into GenericArrayType, which the Class-based branches
-		// below do not understand. Map those back to their raw class. Only
-		// this method needs it: Gson handles GenericArrayType, so the json
-		// and derived-attribute paths take the requested type as it comes.
-		final Type type = requestedType instanceof GenericArrayType
-				? TypeToken.get(requestedType).getRawType()
-				: requestedType;
-
-		final HDF5DataTypeInformation attributeInfo = reader.object().getAttributeInformation(pathName, normalizedKey);
-		final Class<?> clazz = toAttributeClass(attributeInfo);
-		final T hdf5Attribute;
-		final boolean signed = attributeInfo.isSigned();
-		if (clazz.isAssignableFrom(long[].class))
-			hdf5Attribute = (T)(signed ? reader.int64() : reader.uint64()).getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(long[][].class))
-			hdf5Attribute = (T)(signed ? reader.int64() : reader.uint64()).getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(int[].class))
-			hdf5Attribute = (T)(signed ? reader.int32() : reader.uint32()).getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(int[][].class))
-			hdf5Attribute = (T)(signed ? reader.int32() : reader.uint32()).getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(short[].class))
-			hdf5Attribute = (T)(signed ? reader.int16() : reader.uint16()).getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(short[][].class))
-			hdf5Attribute = (T)(signed ? reader.int16() : reader.uint16()).getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(byte[].class))
-			hdf5Attribute = (T)(signed ? reader.int8() : reader.uint8()).getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(byte[][].class))
-			hdf5Attribute = (T)(signed ? reader.int8() : reader.uint8()).getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(double[].class))
-			hdf5Attribute = (T)reader.float64().getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(double[][].class))
-			hdf5Attribute = (T)reader.float64().getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(float[].class))
-			hdf5Attribute = (T)reader.float32().getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(float[][].class))
-			hdf5Attribute = (T)reader.float32().getMatrixAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(String[].class))
-			hdf5Attribute = (T)reader.string().getArrayAttr(pathName, normalizedKey);
-		else if (clazz.isAssignableFrom(long.class))
-			hdf5Attribute = (T)Long.valueOf((signed ? reader.int64() : reader.uint64()).getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(int.class))
-			hdf5Attribute = (T)Integer.valueOf((signed ? reader.int32() : reader.uint32()).getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(short.class))
-			hdf5Attribute = (T)Short.valueOf((signed ? reader.int16() : reader.uint16()).getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(byte.class))
-			hdf5Attribute = (T)Byte.valueOf((signed ? reader.int8() : reader.uint8()).getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(double.class))
-			hdf5Attribute = (T)Double.valueOf(reader.float64().getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(float.class))
-			hdf5Attribute = (T)Float.valueOf(reader.float32().getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(boolean.class))
-			hdf5Attribute = (T)Boolean.valueOf(reader.bool().getAttr(pathName, normalizedKey));
-		else if (clazz.isAssignableFrom(String.class)) {
-			final String attributeString = reader.string().getAttr(pathName, normalizedKey);
-			if (TypeToken.get(type).getRawType().isInstance(attributeString)) {
+		final Object value = readNativeValue(pathName, name);
+		if (value instanceof String) {
+			final String string = (String) value;
+			if (TypeToken.get(type).getRawType().isInstance(string)) {
 				// the attribute already is what was requested (String, CharSequence, Object, ...)
-				// Here the assumption is made that if the `Gson` object is configured to serializeNulls, and the retrieved attribute is the String `"null"`
-				//	That it most likey was a quirk of a `null` value being serialized as the String `"null"`, and thus return `null`
-				if (gson.serializeNulls() && attributeString.equals("null")) {
-					return null;
-				}
-				return (T)attributeString;
+				// NB: n5-hdf5 (2019-2022) wrote a null value as the string "null"
+				// if the Gson was configured to serializeNulls.
+				return (gson.serializeNulls() && string.equals("null")) ? null : (T) string;
 			}
-			try {
-				if (type == JsonElement.class) {
-					//TODO: See if this can be done better:
-					//	If the `attributeString` is intended to be interpreted as a `String`, it needs to be wrapped with `"..."` quotes to make it a valid json string.
-					//	Unfortunately it's not easy to know if the value is a json string or json structure until attempting to parse it.
-					if (attributeString.isEmpty()) {
-						return gson.fromJson("\"" + attributeString + "\"", type);
-					}
-					try {
-						return gson.fromJson(attributeString, type);
-					} catch (JsonSyntaxException e) {
-						return gson.fromJson("\"" + attributeString + "\"", type);
-					}
-				}
-				/* NB: gson takes any Type, so a generic one (a TypeToken) parses here too */
-				return gson.fromJson(attributeString, type);
-			} catch (JsonParseException | ClassCastException | NumberFormatException e) {
-				throw new N5ClassCastException(e);
-			}
-		} else {
-			hdf5Attribute = null;
+			return parseJson(parseLegacyJson(string), type, gson);
 		}
+		return value == null ? null : coerceType(value, type, gson);
+	}
 
-		if (type == JsonElement.class) {
-			return (T)gson.toJsonTree(hdf5Attribute);
-		} else if (type == String.class) {
-			return (T)gson.toJson(hdf5Attribute);
+	/**
+	 * Parse a native string attribute as json, or as a json string if it is not
+	 * valid json.
+	 * <p>
+	 * NB: From 2019 to 2022, n5-hdf5 wrote attributes that have no native HDF5
+	 * representation as native string attributes holding json (instead of into
+	 * the {@code N5_JSON_ROOT} tree). Parsing strings as json keeps those files
+	 * readable.
+	 */
+	private static JsonElement parseLegacyJson(final String string) {
+
+		if (string.isEmpty())
+			return new JsonPrimitive(string);
+		try {
+			return JsonParser.parseString(string);
+		} catch (final JsonParseException e) {
+			return new JsonPrimitive(string);
 		}
+	}
 
-		return coerceType(hdf5Attribute, type, gson);
+	/**
+	 * Read the native HDF5 attribute {@code name} of the group or dataset at
+	 * {@code pathName}, as the Java type given by {@link #toAttributeClass}.
+	 *
+	 * @return the attribute value, or {@code null} if its HDF5 type is not
+	 * 		supported
+	 */
+	private Object readNativeValue(final String pathName, final String name) {
+
+		final HDF5DataTypeInformation attributeInfo = reader.object().getAttributeInformation(pathName, name);
+		final Class<?> clazz = toAttributeClass(attributeInfo);
+		final boolean signed = attributeInfo.isSigned();
+		if (clazz == long[].class)
+			return (signed ? reader.int64() : reader.uint64()).getArrayAttr(pathName, name);
+		else if (clazz == long[][].class)
+			return (signed ? reader.int64() : reader.uint64()).getMatrixAttr(pathName, name);
+		else if (clazz == int[].class)
+			return (signed ? reader.int32() : reader.uint32()).getArrayAttr(pathName, name);
+		else if (clazz == int[][].class)
+			return (signed ? reader.int32() : reader.uint32()).getMatrixAttr(pathName, name);
+		else if (clazz == short[].class)
+			return (signed ? reader.int16() : reader.uint16()).getArrayAttr(pathName, name);
+		else if (clazz == short[][].class)
+			return (signed ? reader.int16() : reader.uint16()).getMatrixAttr(pathName, name);
+		else if (clazz == byte[].class)
+			return (signed ? reader.int8() : reader.uint8()).getArrayAttr(pathName, name);
+		else if (clazz == byte[][].class)
+			return (signed ? reader.int8() : reader.uint8()).getMatrixAttr(pathName, name);
+		else if (clazz == double[].class)
+			return reader.float64().getArrayAttr(pathName, name);
+		else if (clazz == double[][].class)
+			return reader.float64().getMatrixAttr(pathName, name);
+		else if (clazz == float[].class)
+			return reader.float32().getArrayAttr(pathName, name);
+		else if (clazz == float[][].class)
+			return reader.float32().getMatrixAttr(pathName, name);
+		else if (clazz == String[].class)
+			return reader.string().getArrayAttr(pathName, name);
+		else if (clazz == long.class)
+			return (signed ? reader.int64() : reader.uint64()).getAttr(pathName, name);
+		else if (clazz == int.class)
+			return (signed ? reader.int32() : reader.uint32()).getAttr(pathName, name);
+		else if (clazz == short.class)
+			return (signed ? reader.int16() : reader.uint16()).getAttr(pathName, name);
+		else if (clazz == byte.class)
+			return (signed ? reader.int8() : reader.uint8()).getAttr(pathName, name);
+		else if (clazz == double.class)
+			return reader.float64().getAttr(pathName, name);
+		else if (clazz == float.class)
+			return reader.float32().getAttr(pathName, name);
+		else if (clazz == boolean.class)
+			return reader.bool().getAttr(pathName, name);
+		else if (clazz == String.class)
+			return reader.string().getAttr(pathName, name);
+		else
+			return null;
 	}
 
 	/**
@@ -585,14 +592,31 @@ class Hdf5HierarchyStore implements HierarchyStore {
 	 * of length 1). Reading those as scalars fails, so array attributes always map
 	 * to the corresponding array class. (Rank-2 attributes already report their
 	 * matrix type, whatever their extents.)
+	 * <p>
+	 * NB: Attributes of other HDF5 types (e.g., compound, enum, or opaque types,
+	 * as written by other tools) are not supported, and {@code null} is
+	 * returned. Such attributes are treated as absent: {@code getAttribute}
+	 * returns {@code null}, and the merged view and {@code attributeClasses}
+	 * leave them out. So a single unsupported attribute does not make all
+	 * attributes of a group or dataset unreadable.
+	 *
+	 * @return the Java type, or {@code null} if the HDF5 type is not supported
 	 */
 	private static Class<?> toAttributeClass(final HDF5DataTypeInformation attributeInfo) {
 
-		final Class<?> javaType = attributeInfo.tryGetJavaType();
+		Class<?> javaType = attributeInfo.tryGetJavaType();
 		if (attributeInfo.isArrayType() && javaType != null && !javaType.isArray())
-			return Array.newInstance(javaType, 0).getClass();
-		return javaType;
+			javaType = Array.newInstance(javaType, 0).getClass();
+		return SUPPORTED_ATTRIBUTE_CLASSES.contains(javaType) ? javaType : null;
 	}
+
+	/**
+	 * The Java types of native attributes that {@link #readNativeValue} can read.
+	 */
+	private static final Set<Class<?>> SUPPORTED_ATTRIBUTE_CLASSES = new HashSet<>(Arrays.asList(
+			boolean.class, byte.class, short.class, int.class, long.class, float.class, double.class, String.class,
+			byte[].class, short[].class, int[].class, long[].class, float[].class, double[].class, String[].class,
+			byte[][].class, short[][].class, int[][].class, long[][].class, float[][].class, double[][].class));
 
 	/**
 	 * Coerce {@code value} to the requested {@code type}.
@@ -645,8 +669,10 @@ class Hdf5HierarchyStore implements HierarchyStore {
 						attributeName -> {
 							Class<?> clazz = toAttributeClass(
 									reader.object().getAttributeInformation(pathName, attributeName));
+							if (clazz == null) // NB: the HDF5 type is not supported
+								return;
 							final boolean isN5JsonRoot = attributeName.equals(N5_JSON_ROOT_KEY);
-							if (clazz.isAssignableFrom(String.class)) {
+							if (clazz == String.class) {
 								//Attempt to parse the JSON
 								try {
 									String value = reader.string().getAttr(pathName, attributeName);
