@@ -61,10 +61,6 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 
 	private final IHDF5Reader reader;
 
-	private final int[] defaultBlockSize;
-
-	private final boolean overrideBlockSize;
-
 	final OpenDataSetCache openDataSetCache;
 
 	private final Hdf5Container container;
@@ -95,15 +91,8 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 		final Gson gson = gsonBuilder.create();
 
 		this.reader = reader;
-		this.overrideBlockSize = overrideBlockSize;
-
-		if (defaultBlockSize == null)
-			this.defaultBlockSize = new int[0];
-		else
-			this.defaultBlockSize = defaultBlockSize;
-
 		this.openDataSetCache = new OpenDataSetCache(reader);
-		this.container = new Hdf5Container(reader, openDataSetCache, this.defaultBlockSize, overrideBlockSize);
+		this.container = new Hdf5Container(reader, openDataSetCache, defaultBlockSize, overrideBlockSize);
 		this.containerDialect = new Hdf5Dialect(new Hdf5HierarchyStore(container), gson);
 
 		// NB: getVersion goes through the containerDialect, so this has to happen after it is constructed.
@@ -384,7 +373,7 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 	 */
 	public int[] getDefaultBlockSizeCopy() {
 
-		return defaultBlockSize.clone();
+		return container.getDefaultBlockSize().clone();
 	}
 
 	/**
@@ -393,7 +382,7 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 	 */
 	public boolean doesOverrideBlockSize() {
 
-		return this.overrideBlockSize;
+		return container.doesOverrideBlockSize();
 	}
 
 	@Override

@@ -96,8 +96,28 @@ class Hdf5Container {
 		this.writer = (reader instanceof IHDF5Writer) ? (IHDF5Writer) reader : null;
 
 		this.openDataSetCache = openDataSetCache;
-		this.defaultBlockSize = defaultBlockSize;
+		this.defaultBlockSize = defaultBlockSize == null ? new int[0] : defaultBlockSize;
 		this.overrideBlockSize = overrideBlockSize;
+	}
+
+	/**
+	 * The default block size, used for datasets without chunks, and for all
+	 * datasets if {@link #doesOverrideBlockSize()}. For dimensions beyond its
+	 * length, and for dimensions where it is {@code <= 0}, the size of the
+	 * dataset is used. (Not a copy.)
+	 */
+	int[] getDefaultBlockSize() {
+
+		return defaultBlockSize;
+	}
+
+	/**
+	 * Whether the default block size is reported for all datasets, instead of
+	 * the chunk size of the HDF5 dataset.
+	 */
+	boolean doesOverrideBlockSize() {
+
+		return overrideBlockSize;
 	}
 
 	/**
