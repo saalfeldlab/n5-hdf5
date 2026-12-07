@@ -39,8 +39,9 @@ import static hdf.hdf5lib.HDF5Constants.H5P_DEFAULT;
  * <p>
  * The cache owns an HDF5 file handle and a data transfer property list, and
  * therefore has to be {@link #close closed} ({@code N5HDF5Reader.close()}
- * does that). {@link #remove} has to be called whenever a dataset is deleted
- * or re-created, otherwise chunk IO can go through a stale dataset id.
+ * does that). {@link #remove} (or {@link #clear}) has to be called whenever a
+ * dataset is deleted or re-created, otherwise chunk IO can go through a stale
+ * dataset id. NB: Deleting a group deletes the datasets underneath it, too.
  */
 class OpenDataSetCache {
 

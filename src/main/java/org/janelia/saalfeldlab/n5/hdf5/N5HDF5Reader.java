@@ -67,6 +67,8 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 
 	final OpenDataSetCache openDataSetCache;
 
+	private final Hdf5Container container;
+
 	private final Hdf5Dialect containerDialect;
 
 	/**
@@ -101,8 +103,8 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 			this.defaultBlockSize = defaultBlockSize;
 
 		this.openDataSetCache = new OpenDataSetCache(reader);
-		final Hdf5HierarchyStore store = new Hdf5HierarchyStore(reader, openDataSetCache, this.defaultBlockSize, overrideBlockSize);
-		this.containerDialect = new Hdf5Dialect(store, gson);
+		this.container = new Hdf5Container(reader, openDataSetCache, this.defaultBlockSize, overrideBlockSize);
+		this.containerDialect = new Hdf5Dialect(new Hdf5HierarchyStore(container), gson);
 
 		// NB: getVersion goes through the containerDialect, so this has to happen after it is constructed.
 		final Version version = getVersion();
@@ -354,8 +356,7 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 	@Override
 	public void close() {
 
-		openDataSetCache.close();
-		reader.close();
+		container.close();
 	}
 
 	/**

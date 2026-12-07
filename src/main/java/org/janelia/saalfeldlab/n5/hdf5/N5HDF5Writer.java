@@ -348,15 +348,6 @@ public class N5HDF5Writer extends N5HDF5Reader implements GsonN5Writer {
 		return deleteChunk(datasetPath, datasetAttributes, gridPosition);
 	}
 
-	@Override
-	public boolean remove() {
-
-		openDataSetCache.close();
-		final File file = writer.file().getFile();
-		writer.close();
-		return file.delete();
-	}
-
 	private static IHDF5Writer openHdf5Writer(final String hdf5Path) {
 
 		final File file = hdf5File(hdf5Path);

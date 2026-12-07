@@ -23,7 +23,6 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.reflect.TypeToken;
-import hdf.hdf5lib.exceptions.HDF5SymbolTableException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -39,6 +38,8 @@ import org.janelia.saalfeldlab.n5.DataBlock;
 import org.janelia.saalfeldlab.n5.DataType;
 import org.janelia.saalfeldlab.n5.DatasetAttributes;
 import org.janelia.saalfeldlab.n5.GzipCompression;
+import org.janelia.saalfeldlab.n5.N5KeyValueReader;
+import org.janelia.saalfeldlab.n5.N5Path.N5DirectoryPath;
 import org.janelia.saalfeldlab.n5.N5Reader;
 import org.janelia.saalfeldlab.n5.N5Reader.Version;
 import org.janelia.saalfeldlab.n5.N5Writer;
@@ -52,7 +53,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -185,18 +185,6 @@ public class N5HDF5Test extends AbstractN5Test {
 			assertFalse(N5HDF5Reader.VERSION.isCompatible(n5.getVersion()));
 
 			n5.setAttribute("/", N5Reader.VERSION_KEY, N5HDF5Reader.VERSION.toString());
-		}
-	}
-
-	@Override
-	@Test
-	public void testSetAttributeDoesntCreateGroup() {
-
-		try (final N5Writer writer = createTempN5Writer()) {
-			final String testGroup = "/group/should/not/exit";
-			assertFalse(writer.exists(testGroup));
-			assertThrows(HDF5SymbolTableException.class, () -> writer.setAttribute(testGroup, "test", "test"));
-			assertFalse(writer.exists(testGroup));
 		}
 	}
 
@@ -338,7 +326,7 @@ public class N5HDF5Test extends AbstractN5Test {
 
 			writer.remove("/attributeTest");
 
-			// ensure dataset attributes are mapped
+			// dataset attributes are not attributes of an HDF5 dataset ...
 			long[] dims = new long[]{4, 4};
 			int[] blkSz = new int[]{4, 4};
 			RawCompression compression = new RawCompression();
@@ -346,7 +334,12 @@ public class N5HDF5Test extends AbstractN5Test {
 			writer.createDataset("/datasetTest", dims, blkSz, DataType.UINT8, compression);
 			JsonElement dsetAttrs = h5.getAttributes("/datasetTest");
 			assertTrue(dsetAttrs.isJsonObject());
-			final JsonObject dsetAttrsObj = dsetAttrs.getAsJsonObject();
+			assertFalse("dset has no dimensions attribute", dsetAttrs.getAsJsonObject().has("dimensions"));
+
+			// ... but they are mapped into the N5-shaped attributes.json of the HierarchyStore view
+			final JsonObject dsetAttrsObj = h5.getContainerDialect().getHierarchyStore()
+					.readAttributesJson(N5DirectoryPath.of("datasetTest"), N5KeyValueReader.ATTRIBUTES_JSON, h5.getGson())
+					.getAsJsonObject();
 			assertTrue("dset has dimensions", dsetAttrsObj.has("dimensions"));
 			assertTrue("dset has blockSize", dsetAttrsObj.has("blockSize"));
 			assertTrue("dset has dataType", dsetAttrsObj.has("dataType"));
