@@ -3,6 +3,7 @@ package org.janelia.saalfeldlab.n5.hdf5;
 import ch.systemsx.cisd.hdf5.HDF5EnumerationType;
 import ch.systemsx.cisd.hdf5.HDF5EnumerationValue;
 import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -18,6 +19,7 @@ import org.janelia.saalfeldlab.n5.ByteArrayDataBlock;
 import org.janelia.saalfeldlab.n5.ContainerDialect;
 import org.janelia.saalfeldlab.n5.DataType;
 import org.janelia.saalfeldlab.n5.DatasetAttributes;
+import org.janelia.saalfeldlab.n5.GzipCompression;
 import org.janelia.saalfeldlab.n5.HierarchyStore;
 import org.janelia.saalfeldlab.n5.N5Dialect;
 import org.janelia.saalfeldlab.n5.N5Exception.N5ClassCastException;
@@ -374,7 +376,8 @@ public class Hdf5DialectTest {
 			assertThrows(N5IOException.class, () -> dialect.setAttribute(missing, "a", 1));
 			assertThrows(N5IOException.class, () -> dialect.createGroup(underDataset));
 			assertThrows(N5IOException.class,
-					() -> dialect.createDataset(underDataset, new DatasetAttributes(dimensions, blockSize, DataType.UINT8, new RawCompression())));
+					() -> dialect.createDataset(underDataset, h5.getConvertedDatasetAttributes(
+							new DatasetAttributes(dimensions, blockSize, DataType.UINT8, new RawCompression()))));
 			assertFalse(h5.exists("missing"));
 			assertFalse(h5.exists("group/data/child"));
 		}
@@ -484,7 +487,8 @@ public class Hdf5DialectTest {
 		try (final N5HDF5Writer h5 = createContainer()) {
 
 			final ContainerDialect dialect = h5.getContainerDialect();
-			final DatasetAttributes attributes = new DatasetAttributes(new long[] {4, 6}, new int[] {2, 3}, DataType.INT16, new RawCompression());
+			final DatasetAttributes attributes = h5.getConvertedDatasetAttributes(
+					new DatasetAttributes(new long[] {4, 6}, new int[] {2, 3}, DataType.INT16, new RawCompression()));
 
 			/* a group with children */
 			assertThrows(N5IOException.class, () -> dialect.createDataset(GROUP, attributes));
@@ -501,7 +505,8 @@ public class Hdf5DialectTest {
 			assertEquals(DataType.INT16, dialect.getDatasetAttributes(empty).getDataType());
 
 			/* an unsupported data type throws before the existing dataset is deleted */
-			final DatasetAttributes unsupported = new DatasetAttributes(new long[] {4, 6}, new int[] {2, 3}, DataType.OBJECT, new RawCompression());
+			final DatasetAttributes unsupported = h5.getConvertedDatasetAttributes(
+					new DatasetAttributes(new long[] {4, 6}, new int[] {2, 3}, DataType.OBJECT, new RawCompression()));
 			assertThrows(IllegalArgumentException.class, () -> dialect.createDataset(empty, unsupported));
 			assertTrue(dialect.datasetExists(empty));
 			assertEquals(DataType.INT16, dialect.getDatasetAttributes(empty).getDataType());
@@ -838,6 +843,46 @@ public class Hdf5DialectTest {
 			assertEquals(42, (int) dialect.getAttribute(GROUP, "m", int.class));
 			assertTrue(dialect.removeAttribute(GROUP, "m"));
 			assertNull(dialect.getAttribute(GROUP, "m", JsonElement.class));
+		}
+	}
+
+	/**
+	 * Dataset attributes are converted to {@code Hdf5DatasetAttributes}: the N5
+	 * compression is raw (HDF5 compresses), and the requested compression
+	 * becomes the native compression. So {@code createDataset} returns what
+	 * {@code getDatasetAttributes} returns, except for the native compression,
+	 * which is unknown for an existing dataset. {@code Hdf5Dialect.createDataset}
+	 * requires {@code Hdf5DatasetAttributes}.
+	 */
+	@Test
+	public void testHdf5DatasetAttributes() throws IOException {
+
+		try (final N5HDF5Writer h5 = createContainer()) {
+
+			final DatasetAttributes requested = new DatasetAttributes(new long[] {10, 20}, new int[] {5, 5}, DataType.UINT16, new GzipCompression());
+			final Hdf5DatasetAttributes created = (Hdf5DatasetAttributes) h5.createDataset("d", requested);
+			final Hdf5DatasetAttributes stored = (Hdf5DatasetAttributes) h5.getDatasetAttributes("d");
+
+			assertArrayEquals(stored.getDimensions(), created.getDimensions());
+			assertArrayEquals(stored.getBlockSize(), created.getBlockSize());
+			assertEquals(stored.getDataType(), created.getDataType());
+			assertTrue(created.getCompression() instanceof RawCompression);
+			assertTrue(stored.getCompression() instanceof RawCompression);
+
+			assertEquals(Hdf5DatasetAttributes.NativeCompression.DEFLATE, created.getNativeCompression());
+			assertEquals(Hdf5DatasetAttributes.NativeCompression.UNKNOWN, stored.getNativeCompression());
+			assertEquals(Hdf5DatasetAttributes.NativeCompression.NONE,
+					h5.getConvertedDatasetAttributes(new DatasetAttributes(new long[] {1}, new int[] {1}, DataType.INT8)).getNativeCompression());
+
+			/* withDimensions keeps the subclass */
+			final Hdf5DatasetAttributes resized = created.withDimensions(new long[] {3, 4});
+			assertArrayEquals(new long[] {3, 4}, resized.getDimensions());
+			assertEquals(Hdf5DatasetAttributes.NativeCompression.DEFLATE, resized.getNativeCompression());
+
+			/* the dialect requires Hdf5DatasetAttributes */
+			assertThrows(IllegalArgumentException.class,
+					() -> h5.getContainerDialect().createDataset(N5DirectoryPath.of("e"), requested));
+			assertFalse(h5.exists("e"));
 		}
 	}
 

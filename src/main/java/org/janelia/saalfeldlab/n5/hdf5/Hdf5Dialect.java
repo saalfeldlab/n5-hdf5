@@ -238,7 +238,10 @@ public class Hdf5Dialect implements ContainerDialect {
 			final N5DirectoryPath path,
 			final DatasetAttributes attributes) throws N5IOException, N5JsonParseException, IllegalArgumentException {
 
-		container.createDataset(path, attributes);
+		if (!(attributes instanceof Hdf5DatasetAttributes))
+			throw new IllegalArgumentException("Expected " + Hdf5DatasetAttributes.class.getSimpleName() + ", but got "
+					+ (attributes == null ? null : attributes.getClass().getName()));
+		container.createDataset(path, (Hdf5DatasetAttributes) attributes);
 	}
 
 	/**

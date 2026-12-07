@@ -353,6 +353,18 @@ public class N5HDF5Reader implements GsonN5Reader, Closeable {
 		return true;
 	}
 
+	/**
+	 * {@inheritDoc}
+	 * <p>
+	 * Converts to {@link Hdf5DatasetAttributes}: the compression becomes the
+	 * native compression that HDF5 applies, and the N5 compression is raw.
+	 */
+	@Override
+	public Hdf5DatasetAttributes getConvertedDatasetAttributes(final DatasetAttributes attributes) {
+
+		return Hdf5DatasetAttributes.of(attributes);
+	}
+
 	@Override
 	public void close() {
 

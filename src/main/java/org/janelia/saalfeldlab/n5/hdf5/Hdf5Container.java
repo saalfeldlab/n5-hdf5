@@ -26,14 +26,13 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.janelia.saalfeldlab.n5.Compression;
 import org.janelia.saalfeldlab.n5.DataType;
 import org.janelia.saalfeldlab.n5.DatasetAttributes;
 import org.janelia.saalfeldlab.n5.GsonUtils;
 import org.janelia.saalfeldlab.n5.N5Exception;
 import org.janelia.saalfeldlab.n5.N5Path.N5DirectoryPath;
 import org.janelia.saalfeldlab.n5.N5URI;
-import org.janelia.saalfeldlab.n5.RawCompression;
+import org.janelia.saalfeldlab.n5.hdf5.Hdf5DatasetAttributes.NativeCompression;
 
 import static org.janelia.saalfeldlab.n5.N5Exception.N5ClassCastException;
 import static org.janelia.saalfeldlab.n5.N5Exception.N5IOException;
@@ -261,11 +260,12 @@ class Hdf5Container {
 	 * Derive N5 {@code DatasetAttributes} from the HDF5 dataset information.
 	 * <p>
 	 * Always reports {@code RawCompression} because HDF5 is responsible for the
-	 * de/compression when we read/write {@code DataBlock}s.
+	 * de/compression when we read/write {@code DataBlock}s. The native
+	 * compression is {@code UNKNOWN}.
 	 *
 	 * @return the dataset attributes, or {@code null} if {@code path} is not a dataset
 	 */
-	DatasetAttributes getDatasetAttributes(final N5DirectoryPath path) {
+	Hdf5DatasetAttributes getDatasetAttributes(final N5DirectoryPath path) {
 
 		final String hdf5Path = hdf5Path(path);
 		if (!reader.object().isDataSet(hdf5Path))
@@ -278,7 +278,7 @@ class Hdf5Container {
 			blockSize = defaultBlockSize(dimensions);
 		final DataType dataType = toDataType(datasetInfo.getTypeInformation());
 
-		return new DatasetAttributes(dimensions, blockSize, dataType, new RawCompression());
+		return new Hdf5DatasetAttributes(dimensions, blockSize, dataType, NativeCompression.UNKNOWN);
 	}
 
 	private int[] defaultBlockSize(final long[] dimensions) {
@@ -304,7 +304,7 @@ class Hdf5Container {
 	 */
 	void createDataset(
 			final N5DirectoryPath path,
-			final DatasetAttributes datasetAttributes) throws N5Exception {
+			final Hdf5DatasetAttributes datasetAttributes) throws N5Exception {
 
 		requireNoDatasetParent(path);
 
@@ -315,12 +315,12 @@ class Hdf5Container {
 			throw new N5IOException("Can't make a dataset on a group with children: " + hdf5Path);
 
 		final DataType dataType = datasetAttributes.getDataType();
-		final Compression compression = datasetAttributes.getCompression();
 		final HDF5IntStorageFeatures intCompression;
 		final HDF5IntStorageFeatures uintCompression;
 		final HDF5FloatStorageFeatures floatCompression;
 		final HDF5GenericStorageFeatures stringCompression;
-		if (compression instanceof RawCompression) {
+		// NB: UNKNOWN (e.g., attributes of another existing dataset) creates an uncompressed dataset
+		if (datasetAttributes.getNativeCompression() != NativeCompression.DEFLATE) {
 			floatCompression = HDF5FloatStorageFeatures.FLOAT_NO_COMPRESSION;
 			intCompression = HDF5IntStorageFeatures.INT_NO_COMPRESSION;
 			uintCompression = HDF5IntStorageFeatures.INT_NO_COMPRESSION_UNSIGNED;
