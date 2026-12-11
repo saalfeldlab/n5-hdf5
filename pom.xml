@@ -5,13 +5,13 @@
 	<parent>
 		<groupId>org.scijava</groupId>
 		<artifactId>pom-scijava</artifactId>
-		<version>44.0.0</version>
+		<version>45.1.0</version>
 		<relativePath />
 	</parent>
 
 	<groupId>org.janelia.saalfeldlab</groupId>
 	<artifactId>n5-hdf5</artifactId>
-	<version>3.0.1-SNAPSHOT</version>
+	<version>3.0.2-alpha-SNAPSHOT</version>
 
 	<name>N5 HDF5 Bindings</name>
 	<description>Best effort N5 implementation on HDF5 files.</description>
@@ -140,18 +140,21 @@
 		<license.skipUpdateLicense>true</license.skipUpdateLicense>
 		<license.skipUpdateProjectLicense>true</license.skipUpdateProjectLicense>
 
-		<scijava.jvm.version>8</scijava.jvm.version>
-		<scijava.jvm.build.version>[1.8.0-101,)</scijava.jvm.build.version>
-
 		<!-- NB: Deploy releases to the SciJava Maven repository. -->
 		<releaseProfiles>sign,deploy-to-scijava</releaseProfiles>
-		<n5.version>4.0.0</n5.version>
+		<n5.version>4.0.4-alpha</n5.version>
+		<n5-factory-spi.version>0.1.0-alpha</n5-factory-spi.version>
 	</properties>
 
 	<dependencies>
 		<dependency>
 			<groupId>org.janelia.saalfeldlab</groupId>
 			<artifactId>n5</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.janelia.saalfeldlab</groupId>
+			<artifactId>n5-factory-spi</artifactId>
+			<version>${n5-factory-spi.version}</version>
 		</dependency>
 
 		<dependency>
